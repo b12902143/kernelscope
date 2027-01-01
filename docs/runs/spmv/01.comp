@@ -1,0 +1,25 @@
+#version 450
+#extension GL_EXT_shader_16bit_storage : require
+#extension GL_EXT_shader_explicit_arithmetic_types_int16 : require
+// Sparse matrix times vector (CSR, integer values). Each row gathers x[] from scattered places.
+layout(local_size_x = 64) in;
+layout(set = 0, binding = 0) readonly buffer RowStart { uint row_start[]; };
+// Columns, values and x all fit in 16 bits, the processor's native word.
+layout(set = 0, binding = 1) readonly buffer Column { uint16_t column[]; };
+layout(set = 0, binding = 2) readonly buffer Value { uint16_t value[]; };
+layout(set = 0, binding = 3) readonly buffer X { uint16_t x[]; };
+layout(set = 0, binding = 4) writeonly buffer Y { uint y[]; };
+
+void main() {
+    uint row = gl_GlobalInvocationID.x;
+    uint end = row_start[row + 1u];
+    //@ assume row_start[row] <= end && end <= uint(column.length())
+    uint sum = 0u;
+    for (uint k = row_start[row]; k < end; k++) {
+        uint c = uint(column[k]);
+        uint v = uint(value[k]);
+        uint xc = uint(x[c]);
+        sum += v * xc;
+    }
+    y[row] = sum;
+}

@@ -1,0 +1,101 @@
+#version 450
+// A walk through a maze. For every pixel a ray is followed from cell to cell until it hits something, then
+// a second one towards the sun, and both again for the reflection in the floor.
+// Integers only: 4096 is the side of a cell, and also the length of a direction.
+layout(local_size_x = 8, local_size_y = 4) in;
+layout(set = 0, binding = 0) readonly buffer Maze { uint wall[]; };    // size * size cells, 1 where there is a wall
+layout(set = 0, binding = 1) writeonly buffer Image { uint pixel[]; };
+layout(push_constant) uniform View { ivec4 eye; ivec4 corner; ivec4 right; ivec4 down; ivec4 sun; int size; int width; } view;
+
+const int SKY = 0, SIDE_X = 1, SIDE_Y = 2, FLOOR = 3, TOP = 4;
+
+bool is_wall(ivec2 c) {
+    return c.x >= 0 && c.y >= 0 && c.x < view.size && c.y < view.size && wall[c.y * view.size + c.x] == 1u;
+}
+
+// What a ray from p along d runs into, and where.
+int walk(ivec3 p, ivec3 d, out ivec3 at, out int dist) {
+    int t = 0;
+    at = p;
+    dist = 1 << 20;
+    if (p.z > 4096) {  // start above the walls: go down to their height first
+        if (d.z > -16) return SKY;
+        t = ((p.z - 4096) << 12) / -d.z;
+        at = p + ((d * t) >> 12);
+        dist = t;
+        if (is_wall(at.xy >> 12)) return TOP;
+    }
+    ivec2 cell = at.xy >> 12, dir = ivec2(d.x < 0 ? -1 : 1, d.y < 0 ? -1 : 1);
+    ivec2 per_cell = (1 << 24) / max(abs(d.xy), 64);  // how far to go along the ray to cross one cell
+    ivec2 part = at.xy & 4095;
+    ivec2 next = t + (((ivec2(d.x < 0 ? part.x : 4096 - part.x, d.y < 0 ? part.y : 4096 - part.y)) * per_cell) >> 12);
+    int floor_at = d.z < 0 ? (p.z << 12) / max(-d.z, 16) : 1 << 20;
+    int open_at = d.z > 0 ? ((4096 - p.z) << 12) / max(d.z, 16) : 1 << 20;
+    for (int i = 0; i < 96; i++) {
+        int to = min(next.x, next.y);
+        if (floor_at <= to) { dist = floor_at; at = p + ((d * floor_at) >> 12); return FLOOR; }
+        if (open_at <= to) return SKY;
+        bool along_x = next.x < next.y;
+        if (along_x) { cell.x += dir.x; next.x += per_cell.x; } else { cell.y += dir.y; next.y += per_cell.y; }
+        if (is_wall(cell)) { dist = to; at = p + ((d * to) >> 12); return along_x ? SIDE_X : SIDE_Y; }
+    }
+    return SKY;
+}
+
+uint noise(ivec2 c) {
+    uint h = uint(c.x) * 73856093u ^ uint(c.y) * 19349663u;
+    h ^= h >> 13;
+    h *= 0x5bd1e995u;
+    return (h ^ (h >> 15)) & 255u;
+}
+
+ivec3 mix8(ivec3 a, ivec3 b, int k) { return (a * (256 - k) + b * k) >> 8; }
+
+ivec3 sky(ivec3 d) {
+    ivec3 c = mix8(ivec3(246, 186, 128), ivec3(62, 104, 176), clamp(d.z >> 3, 0, 256));
+    int s = (d.x * view.sun.x + d.y * view.sun.y + d.z * view.sun.z) >> 12;
+    if (s <= 0) return c;
+    int near = s * s / ((d.x * d.x + d.y * d.y + d.z * d.z) >> 12);  // squared cosine of the angle to the sun
+    return mix8(c, ivec3(255, 236, 190), clamp(near > 4060 ? 256 : (near - 3300) >> 2, 0, 256));
+}
+
+ivec3 surface(int what, ivec3 at) {
+    if (what == TOP) return ivec3(196, 184, 168) - int(noise(at.xy >> 9) >> 4);
+    if (what == FLOOR) {
+        ivec2 tile = at.xy >> 11, in_tile = at.xy & 2047;
+        int shade = (((tile.x ^ tile.y) & 1) == 0 ? 168 : 112) + int(noise(tile) >> 4);
+        if (in_tile.x < 48 || in_tile.y < 48) shade = 62;
+        return ivec3(shade, shade + 6, shade + 14);
+    }
+    int along = what == SIDE_X ? at.y : at.x, row = at.z * 7 >> 12;
+    int shifted = along * 3 + (row & 1) * 2048;
+    if ((shifted & 4095) < 200 || (at.z * 7 & 4095) < 460) return ivec3(150, 140, 128);  // mortar
+    int k = int(noise(ivec2(shifted >> 12, row + (what << 6))));
+    return ivec3(206, 98, 66) + ((ivec3(64, 44, 32) * (k - 128)) >> 8);
+}
+
+ivec3 color(ivec3 p, ivec3 d, out int what, out ivec3 at) {
+    int dist;
+    what = walk(p, d, at, dist);
+    if (what == SKY) return sky(d);
+    ivec3 base = surface(what, at);
+    int facing = what == SIDE_X ? (d.x < 0 ? view.sun.x : -view.sun.x) : what == SIDE_Y ? (d.y < 0 ? view.sun.y : -view.sun.y) : view.sun.z;
+    ivec3 light = ivec3(104, 116, 142);
+    if (facing > 0) {
+        ivec3 off = what == SIDE_X ? ivec3(d.x < 0 ? 24 : -24, 0, 0) : what == SIDE_Y ? ivec3(0, d.y < 0 ? 24 : -24, 0) : ivec3(0, 0, 24);
+        ivec3 unused;
+        int far;
+        if (walk(at + off, view.sun.xyz, unused, far) == SKY) light += (ivec3(255, 222, 176) * facing) >> 12;
+    }
+    return mix8(min((base * light) >> 8, 255), ivec3(214, 176, 150), clamp(dist >> 9, 0, 200));
+}
+
+void main() {
+    ivec2 xy = ivec2(gl_GlobalInvocationID.xy);
+    ivec3 d = (view.corner.xyz + view.right.xyz * xy.x + view.down.xyz * xy.y) >> 8, at, at2;
+    int what, what2;
+    ivec3 c = color(view.eye.xyz, d, what, at);
+    if (what == FLOOR) c = mix8(c, color(at + ivec3(0, 0, 24), ivec3(d.xy, -d.z), what2, at2), 72);  // polished floor
+    c = clamp(c, 0, 255);
+    pixel[xy.y * view.width + xy.x] = uint(c.r | c.g << 8 | c.b << 16) | 0xff000000u;
+}

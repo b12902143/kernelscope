@@ -1,0 +1,120 @@
+{
+ "shader": "spmv.comp",
+ "target": "processor",
+ "gpu": "Tesla V100S-PCIE-32GB",
+ "steps": [
+  {
+   "step": 0,
+   "why": "the original",
+   "verdict": "start",
+   "reason": "",
+   "processor_ns": 1188358.0,
+   "gpu_ns": 23744.0,
+   "narrow": []
+  },
+  {
+   "step": 1,
+   "why": "Columns, values and x fit in 16 bits, so loads, address arithmetic and the product need no upper halves.",
+   "verdict": "kept",
+   "reason": "1.99 times as fast as before; proved: same answer for every input of this size with up to 33 rounds of each loop in the original",
+   "processor_ns": 597861.0,
+   "gpu_ns": 17056.0,
+   "narrow": [
+    1,
+    2,
+    3
+   ]
+  },
+  {
+   "step": 2,
+   "why": "Unroll by eight, with the remainder picked by the bits of the row length, so loop control is paid once per eight entries.",
+   "verdict": "kept",
+   "reason": "1.33 times as fast as before; proved: same answer for every input of this size with up to 33 rounds of each loop in the original",
+   "processor_ns": 450004.0,
+   "gpu_ns": 16928.0,
+   "narrow": [
+    1,
+    2,
+    3
+   ]
+  },
+  {
+   "step": 3,
+   "why": "Show that the entry number cannot wrap, so constant offsets go into the loads instead of a 32-bit addition per entry.",
+   "verdict": "rejected",
+   "reason": "right answer, but slower: 456.3 \u00b5s against 450.0 \u00b5s",
+   "processor_ns": 456295.0,
+   "gpu_ns": null,
+   "narrow": [
+    1,
+    2,
+    3
+   ]
+  },
+  {
+   "step": 4,
+   "why": "Count the blocks of eight in one 16-bit register instead of comparing 32-bit positions every round.",
+   "verdict": "kept",
+   "reason": "1.01 times as fast as before; proved: same answer for every input of this size with up to 33 rounds of each loop in the original",
+   "processor_ns": 444790.0,
+   "gpu_ns": 16384.0,
+   "narrow": [
+    1,
+    2,
+    3
+   ]
+  },
+  {
+   "step": 5,
+   "why": "Nearly every row stays within one 65536-entry page, so its positions can be counted in 16 bits without carries.",
+   "verdict": "kept",
+   "reason": "1.12 times as fast as before; proved: same answer for every input of this size with up to 33 rounds of each loop in the original",
+   "processor_ns": 396762.0,
+   "gpu_ns": 17792.0,
+   "narrow": [
+    1,
+    2,
+    3
+   ]
+  },
+  {
+   "step": 6,
+   "why": "Bound the 16-bit position once per block so the constant offsets may fold into the loads.",
+   "verdict": "rejected",
+   "reason": "right answer, but slower: 404.4 \u00b5s against 396.8 \u00b5s",
+   "processor_ns": 404433.0,
+   "gpu_ns": null,
+   "narrow": [
+    1,
+    2,
+    3
+   ]
+  },
+  {
+   "step": 7,
+   "why": "Work on even-aligned pairs so the second address of each pair is a free load offset.",
+   "verdict": "rejected",
+   "reason": "right answer, but slower: 434.3 \u00b5s against 396.8 \u00b5s",
+   "processor_ns": 434278.0,
+   "gpu_ns": null,
+   "narrow": [
+    1,
+    2,
+    3
+   ]
+  },
+  {
+   "step": 8,
+   "why": "One jump into a fall-through switch replaces three separate tests of the row length's low bits.",
+   "verdict": "rejected",
+   "reason": "right answer, but slower: 407.1 \u00b5s against 396.8 \u00b5s",
+   "processor_ns": 407105.0,
+   "gpu_ns": null,
+   "narrow": [
+    1,
+    2,
+    3
+   ]
+  }
+ ]
+}

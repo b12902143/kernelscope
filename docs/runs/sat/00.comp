@@ -1,0 +1,70 @@
+#version 450
+// Is there a way to satisfy every clause? Each invocation fixes the first few variables by its own number
+// and searches the rest: follow all consequences, guess the next variable, go back after a contradiction.
+layout(local_size_x = 64) in;
+layout(set = 0, binding = 0) readonly buffer Clauses { uint clause[]; };      // three literals each, 2 * variable + negated
+layout(set = 0, binding = 1) readonly buffer UseStart { uint use_start[]; };  // per literal, where its list begins in uses[]
+layout(set = 0, binding = 2) readonly buffer Uses { uint uses[]; };           // the clauses that contain each literal
+layout(set = 0, binding = 3) writeonly buffer Answer { uint answer[]; };      // 1 if this invocation found a solution
+layout(push_constant) uniform Size { uint variables; uint fixed_bits; };
+
+const uint UNSET = 0u, YES = 1u, NO = 2u;
+uint value[256];  // per literal
+uint trail[128];  // literals in the order they became true
+uint guess[128];  // where in the trail each guess sits
+uint head = 0u, tail = 0u;
+
+void assume(uint l) {
+    value[l] = YES;
+    value[l ^ 1u] = NO;
+    trail[tail++] = l;
+}
+
+// Sets every literal that is the last way to satisfy a clause. Returns false on a contradiction.
+bool follow() {
+    while (head < tail) {
+        uint gone = trail[head++] ^ 1u;
+        for (uint k = use_start[gone]; k < use_start[gone + 1u]; k++) {
+            uint c = 3u * uses[k];
+            uint open = 0u, last = 0u;
+            bool done = false;
+            for (uint j = 0u; j < 3u; j++) {
+                uint l = clause[c + j];
+                uint v = value[l];
+                if (v == YES) done = true;
+                if (v == UNSET) { open++; last = l; }
+            }
+            if (done) continue;
+            if (open == 0u) return false;
+            if (open == 1u) assume(last);
+        }
+    }
+    return true;
+}
+
+void main() {
+    uint me = gl_GlobalInvocationID.x;
+    for (uint l = 0u; l < 2u * variables; l++) value[l] = UNSET;
+    for (uint v = 0u; v < fixed_bits; v++) assume(2u * v + ((me >> v) & 1u));
+    uint guesses = 0u, next = fixed_bits;
+    while (true) {
+        if (follow()) {
+            while (next < variables && value[2u * next] != UNSET) next++;
+            if (next == variables) { answer[me] = 1u; return; }
+            guess[guesses++] = tail;
+            assume(2u * next);
+        } else {
+            uint l;
+            do {  // undo up to the last guess that has not been tried both ways
+                if (guesses == 0u) { answer[me] = 0u; return; }
+                uint keep = guess[--guesses];
+                l = trail[keep];
+                while (tail > keep) { uint u = trail[--tail]; value[u] = UNSET; value[u ^ 1u] = UNSET; }
+            } while ((l & 1u) == 1u);
+            head = tail;
+            next = l >> 1;
+            guess[guesses++] = tail;
+            assume(l ^ 1u);
+        }
+    }
+}

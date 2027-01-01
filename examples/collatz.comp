@@ -1,0 +1,14 @@
+#version 450
+// Counts Collatz steps. Pure arithmetic; neighbouring invocations finish at very different times.
+layout(local_size_x = 64) in;
+layout(set = 0, binding = 0) writeonly buffer Steps { uint steps[]; };
+
+void main() {
+    uint n = gl_GlobalInvocationID.x + 1u;
+    uint k = 0u;
+    while (n != 1u) {
+        n = (n & 1u) == 0u ? n >> 1 : 3u * n + 1u;
+        k++;
+    }
+    steps[gl_GlobalInvocationID.x] = k;
+}

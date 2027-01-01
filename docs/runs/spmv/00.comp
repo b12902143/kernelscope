@@ -1,0 +1,22 @@
+#version 450
+// Sparse matrix times vector (CSR, integer values). Each row gathers x[] from scattered places.
+layout(local_size_x = 64) in;
+layout(set = 0, binding = 0) readonly buffer RowStart { uint row_start[]; };
+layout(set = 0, binding = 1) readonly buffer Column { uint column[]; };
+layout(set = 0, binding = 2) readonly buffer Value { uint value[]; };
+layout(set = 0, binding = 3) readonly buffer X { uint x[]; };
+layout(set = 0, binding = 4) writeonly buffer Y { uint y[]; };
+
+void main() {
+    uint row = gl_GlobalInvocationID.x;
+    uint end = row_start[row + 1u];
+    //@ assume row_start[row] <= end && end <= uint(column.length())
+    uint sum = 0u;
+    for (uint k = row_start[row]; k < end; k++) {
+        uint c = column[k];
+        uint v = value[k];
+        uint xc = x[c];
+        sum += v * xc;
+    }
+    y[row] = sum;
+}

@@ -1,0 +1,250 @@
+{
+ "shader": "sat.comp",
+ "target": "processor",
+ "gpu": "Tesla V100-PCIE-32GB",
+ "steps": [
+  {
+   "step": 0,
+   "why": "the original",
+   "verdict": "start",
+   "reason": "",
+   "processor_ns": 8036631.0,
+   "gpu_ns": 5980768.0,
+   "narrow": []
+  },
+  {
+   "step": 1,
+   "why": "All values are small, so 16-bit inputs and variables remove the upper-half work.",
+   "verdict": "kept",
+   "reason": "1.78 times as fast as before; tested on 3 inputs, no proof: the loops run for more rounds than the prover can follow",
+   "processor_ns": 4505627.0,
+   "gpu_ns": 7547328.0,
+   "narrow": [
+    0,
+    1,
+    2
+   ]
+  },
+  {
+   "step": 2,
+   "why": "Judge a clause by the sum of its three values (true counts 4, false 1) instead of an inner loop with flags.",
+   "verdict": "kept",
+   "reason": "2.08 times as fast as before; tested on 3 inputs, no proof: the loops run for more rounds than the prover can follow",
+   "processor_ns": 2170160.0,
+   "gpu_ns": 7860832.0,
+   "narrow": [
+    0,
+    1,
+    2
+   ]
+  },
+  {
+   "step": 3,
+   "why": "Neighbouring invocations repeat nearly the same search, so every 16th one searches for all 16 and shares setup, propagation and early contradictions.",
+   "verdict": "kept",
+   "reason": "1.29 times as fast as before; tested on 3 inputs, no proof: the work is divided among the invocations in another way",
+   "processor_ns": 1679037.0,
+   "gpu_ns": 10067328.0,
+   "narrow": [
+    0,
+    1,
+    2
+   ]
+  },
+  {
+   "step": 4,
+   "why": "Work fell more than time did, so let consecutive invocations take the groups instead of every 16th, which should load the threads more evenly.",
+   "verdict": "rejected",
+   "reason": "right answer, but no faster: 1.67 ms against 1.68 ms",
+   "processor_ns": 1674404.0,
+   "gpu_ns": null,
+   "narrow": [
+    0,
+    1,
+    2
+   ]
+  },
+  {
+   "step": 5,
+   "why": "A guess turned around after a contradiction is a plain consequence of the earlier guesses, so it needs no entry of its own and undoing takes fewer steps.",
+   "verdict": "kept",
+   "reason": "1.01 times as fast as before; tested on 3 inputs, no proof: the work is divided among the invocations in another way",
+   "processor_ns": 1665092.0,
+   "gpu_ns": 9911648.0,
+   "narrow": [
+    0,
+    1,
+    2
+   ]
+  },
+  {
+   "step": 6,
+   "why": "Guess from the clause most recently reduced to two open literals, so every guess forces another variable or settles the clause, and hard searches shrink.",
+   "verdict": "kept",
+   "reason": "1.25 times as fast as before; tested on 3 inputs, no proof: the work is divided among the invocations in another way",
+   "processor_ns": 1330567.0,
+   "gpu_ns": 7282368.0,
+   "narrow": [
+    0,
+    1,
+    2
+   ]
+  },
+  {
+   "step": 7,
+   "why": "Groups of 8 instead of 16: a little more total work, but twice as many pieces to balance over 40 threads.",
+   "verdict": "kept",
+   "reason": "1.08 times as fast as before; tested on 3 inputs, no proof: the work is divided among the invocations in another way",
+   "processor_ns": 1232903.0,
+   "gpu_ns": 5715264.0,
+   "narrow": [
+    0,
+    1,
+    2
+   ]
+  },
+  {
+   "step": 8,
+   "why": "First search with the group's own variables left free: if that finds nothing, all its numbers are refuted at once, and only groups with a solution are searched number by number.",
+   "verdict": "rejected",
+   "reason": "right answer, but slower: 2.13 ms against 1.23 ms",
+   "processor_ns": 2129140.0,
+   "gpu_ns": null,
+   "narrow": [
+    0,
+    1,
+    2
+   ]
+  },
+  {
+   "step": 9,
+   "why": "Declare clauses as rows of three so the constant offsets can go into the load itself, saving two additions per clause.",
+   "verdict": "kept",
+   "reason": "1.09 times as fast as before; tested on 3 inputs, no proof: the work is divided among the invocations in another way",
+   "processor_ns": 1131283.0,
+   "gpu_ns": 5085216.0,
+   "narrow": [
+    0,
+    1,
+    2
+   ]
+  },
+  {
+   "step": 10,
+   "why": "Clear the values eight at a time with a few shared additions instead of one loop round per literal.",
+   "verdict": "kept",
+   "reason": "1.02 times as fast as before; tested on 3 inputs, no proof: the work is divided among the invocations in another way",
+   "processor_ns": 1109601.0,
+   "gpu_ns": 5255648.0,
+   "narrow": [
+    0,
+    1,
+    2
+   ]
+  },
+  {
+   "step": 11,
+   "why": "Of the two open variables in the tight clause, guess the one that occurs in more clauses, since it constrains the rest more.",
+   "verdict": "kept",
+   "reason": "1.14 times as fast as before; tested on 3 inputs, no proof: the work is divided among the invocations in another way",
+   "processor_ns": 974943.0,
+   "gpu_ns": 4845536.0,
+   "narrow": [
+    0,
+    1,
+    2
+   ]
+  },
+  {
+   "step": 12,
+   "why": "Remember the last eight tight clauses and guess the most frequent variable among them, for a smaller search tree at a small cost per guess.",
+   "verdict": "rejected",
+   "reason": "ERROR: shader:26: '' : array size must be a constant integer expression\nERROR: shader:26: '' : compilation terminated \nERROR: 2 compilation errors.  No code generated.\nERROR: Linking compute stage: Missing entry point: Each stage requires one entry point",
+   "processor_ns": null,
+   "gpu_ns": null,
+   "narrow": [
+    0,
+    1,
+    2
+   ]
+  },
+  {
+   "step": 13,
+   "why": "Same idea with a valid array size: guess the most frequent variable among the last eight tight clauses.",
+   "verdict": "rejected",
+   "reason": "right answer, but slower: 1.03 ms against 974.9 \u00b5s",
+   "processor_ns": 1027228.0,
+   "gpu_ns": null,
+   "narrow": [
+    0,
+    1,
+    2
+   ]
+  },
+  {
+   "step": 14,
+   "why": "Test the loop condition at the bottom of the inner loop, which saves a jump per clause; the last comparison is also unnecessary because only a contradiction is left.",
+   "verdict": "kept",
+   "reason": "1.01 times as fast as before; tested on 3 inputs, no proof: the work is divided among the invocations in another way",
+   "processor_ns": 967493.0,
+   "gpu_ns": 4865696.0,
+   "narrow": [
+    0,
+    1,
+    2
+   ]
+  },
+  {
+   "step": 15,
+   "why": "Note a tight clause with a select instead of a branch, because that branch also costs two jumps and register copies.",
+   "verdict": "rejected",
+   "reason": "right answer, but slower: 985.6 \u00b5s against 967.5 \u00b5s",
+   "processor_ns": 985582.0,
+   "gpu_ns": null,
+   "narrow": [
+    0,
+    1,
+    2
+   ]
+  },
+  {
+   "step": 16,
+   "why": "With hard searches now shorter, groups of 16 may balance well enough to profit from sharing more.",
+   "verdict": "rejected",
+   "reason": "right answer, but slower: 1.03 ms against 967.5 \u00b5s",
+   "processor_ns": 1028461.0,
+   "gpu_ns": null,
+   "narrow": [
+    0,
+    1,
+    2
+   ]
+  },
+  {
+   "step": 17,
+   "why": "Guess the truth value that satisfies more clauses first, so numbers that have a solution reach it sooner.",
+   "verdict": "kept",
+   "reason": "1.01 times as fast as before; tested on 3 inputs, no proof: the work is divided among the invocations in another way",
+   "processor_ns": 961432.0,
+   "gpu_ns": 4887872.0,
+   "narrow": [
+    0,
+    1,
+    2
+   ]
+  },
+  {
+   "step": 18,
+   "why": "Check the other direction too: groups of 4 cost more total work but split the hardest searches further.",
+   "verdict": "rejected",
+   "reason": "right answer, but slower: 1.06 ms against 961.4 \u00b5s",
+   "processor_ns": 1058434.0,
+   "gpu_ns": null,
+   "narrow": [
+    0,
+    1,
+    2
+   ]
+  }
+ ]
+}

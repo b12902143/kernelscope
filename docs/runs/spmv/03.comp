@@ -1,0 +1,41 @@
+#version 450
+#extension GL_EXT_shader_16bit_storage : require
+#extension GL_EXT_shader_explicit_arithmetic_types_int16 : require
+// Sparse matrix times vector (CSR, integer values). Each row gathers x[] from scattered places.
+layout(local_size_x = 64) in;
+layout(set = 0, binding = 0) readonly buffer RowStart { uint row_start[]; };
+// Columns, values and x all fit in 16 bits, the processor's native word.
+layout(set = 0, binding = 1) readonly buffer Column { uint16_t column[]; };
+layout(set = 0, binding = 2) readonly buffer Value { uint16_t value[]; };
+layout(set = 0, binding = 3) readonly buffer X { uint16_t x[]; };
+layout(set = 0, binding = 4) writeonly buffer Y { uint y[]; };
+
+// Entry numbers stay far below 2^31. Clearing the top bit changes nothing, but shows
+// the compiler that i + 7 cannot wrap, so the offsets fold into the load instructions.
+#define NO_WRAP(i) ((i) & 0x7fffffffu)
+
+// One product, and runs of 2, 4 and 8 products starting at entry i.
+#define TERM(i)  sum += uint(value[i]) * uint(x[uint(column[i])]);
+#define TERM2(i) TERM(i) TERM((i) + 1u)
+#define TERM4(i) TERM2(i) TERM2((i) + 2u)
+#define TERM8(i) TERM4(i) TERM4((i) + 4u)
+
+void main() {
+    uint row = gl_GlobalInvocationID.x;
+    uint end = row_start[row + 1u];
+    //@ assume row_start[row] <= end && end <= uint(column.length())
+    uint k = row_start[row];
+    uint sum = 0u;
+
+    // The low bits of the row length say which short runs are needed ...
+    uint16_t n = uint16_t(end - k);
+    if ((n & uint16_t(1)) != uint16_t(0)) { TERM(k) k += 1u; }
+    if ((n & uint16_t(2)) != uint16_t(0)) { uint i = NO_WRAP(k); TERM2(i) k += 2u; }
+    if ((n & uint16_t(4)) != uint16_t(0)) { uint i = NO_WRAP(k); TERM4(i) k += 4u; }
+    // ... and the rest is a whole number of eights.
+    for (; k != end; k += 8u) {
+        uint i = NO_WRAP(k);
+        TERM8(i)
+    }
+    y[row] = sum;
+}

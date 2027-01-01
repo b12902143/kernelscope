@@ -1,0 +1,53 @@
+#version 450
+#extension GL_EXT_shader_16bit_storage : require
+#extension GL_EXT_shader_explicit_arithmetic_types_int16 : require
+// Sparse matrix times vector (CSR, integer values). Each row gathers x[] from scattered places.
+layout(local_size_x = 64) in;
+layout(set = 0, binding = 0) readonly buffer RowStart { uint row_start[]; };
+// Columns, values and x all fit in 16 bits, the processor's native word.
+layout(set = 0, binding = 1) readonly buffer Column { uint16_t column[]; };
+layout(set = 0, binding = 2) readonly buffer Value { uint16_t value[]; };
+layout(set = 0, binding = 3) readonly buffer X { uint16_t x[]; };
+layout(set = 0, binding = 4) writeonly buffer Y { uint y[]; };
+
+// Product of entry i.
+#define PRODUCT(i) (uint(value[i]) * uint(x[uint(column[i])]))
+
+// Add 1, 2, 4 or 8 products starting at entry page + lo; lo is 16 bits wide.
+#define TERM(o)  { uint i = page | uint(uint16_t(lo + uint16_t(o))); sum += PRODUCT(i); }
+#define TERM2(o) TERM(o) TERM((o) + 1)
+#define TERM4(o) TERM2(o) TERM2((o) + 2)
+#define TERM8(o) TERM4(o) TERM4((o) + 4)
+
+void main() {
+    uint row = gl_GlobalInvocationID.x;
+    uint end = row_start[row + 1u];
+    //@ assume row_start[row] <= end && end <= uint(column.length())
+    uint k = row_start[row];
+    uint sum = 0u;
+
+    if ((k >> 16) == (end >> 16)) {
+        // Usual case: the upper half of the position is the same for the whole row,
+        // so only the lower half has to be counted.
+        uint page = k & 0xffff0000u;
+        uint16_t lo = uint16_t(k);
+        uint16_t lo_end = uint16_t(end);
+
+        // The low bits of the row length say which short runs are needed ...
+        uint16_t n = lo_end - lo;
+        if ((n & uint16_t(1)) != uint16_t(0)) { TERM(0)  lo += uint16_t(1); }
+        if ((n & uint16_t(2)) != uint16_t(0)) { TERM2(0) lo += uint16_t(2); }
+        if ((n & uint16_t(4)) != uint16_t(0)) { TERM4(0) lo += uint16_t(4); }
+        // ... and the rest is a whole number of eights.
+        while (lo != lo_end) {
+            TERM8(0)
+            lo += uint16_t(8);
+        }
+    } else {
+        // Rare: the row crosses a multiple of 65536 entries.
+        for (; k < end; k++) {
+            sum += PRODUCT(k);
+        }
+    }
+    y[row] = sum;
+}

@@ -1,0 +1,133 @@
+{
+ "shader": "maze.comp",
+ "target": "processor",
+ "gpu": "Tesla V100-PCIE-32GB",
+ "steps": [
+  {
+   "step": 0,
+   "why": "the original",
+   "verdict": "start",
+   "reason": "",
+   "processor_ns": 6478680.0,
+   "gpu_ns": 15136.0,
+   "narrow": []
+  },
+  {
+   "step": 1,
+   "why": "The reflection and the second sun ray reuse the cell-crossing distances instead of dividing again.",
+   "verdict": "kept",
+   "reason": "1.05 times as fast as before; tested on 3 inputs, no proof: it took too long",
+   "processor_ns": 6145486.0,
+   "gpu_ns": 14464.0,
+   "narrow": []
+  },
+  {
+   "step": 2,
+   "why": "Compare by multiplying instead of dividing, so only a ray that really lands on the floor pays for a division; cheaper bounds check.",
+   "verdict": "kept",
+   "reason": "1.11 times as fast as before; tested on 3 inputs, no proof: it took too long",
+   "processor_ns": 5544919.0,
+   "gpu_ns": 14048.0,
+   "narrow": []
+  },
+  {
+   "step": 3,
+   "why": "Colours never exceed 255, so mixing fits in 16 bits and the final clamp can go.",
+   "verdict": "kept",
+   "reason": "1.14 times as fast as before; tested on 3 inputs, no proof: it took too long",
+   "processor_ns": 4867389.0,
+   "gpu_ns": 14688.0,
+   "narrow": [],
+   "assume": "abs(view.sun.x) <= 8192 && abs(view.sun.y) <= 8192 && abs(view.sun.z) <= 8192"
+  },
+  {
+   "step": 4,
+   "why": "Directions (length 4096) and cell numbers fit in 16 bits, which halves signs, comparisons and bounds checks; floor joints skip the noise.",
+   "verdict": "kept",
+   "reason": "1.25 times as fast as before; tested on 3 inputs, no proof: it took too long",
+   "processor_ns": 3908023.0,
+   "gpu_ns": 15808.0,
+   "narrow": [],
+   "assume": "abs(view.sun.x) <= 8192 && abs(view.sun.y) <= 8192 && abs(view.sun.z) <= 8192 && view.size > 0 && view.size <= 16384 && abs(view.eye.x) <= 67108864 && abs(view.eye.y) <= 67108864 && view.eye.z >= 0 && view.eye.z <= 262144 && abs((view.corner.x + view.right.x * int(gl_GlobalInvocationID.x) + view.down.x * int(gl_GlobalInvocationID.y)) >> 8) <= 16383 && abs((view.corner.y + view.right.y * int(gl_GlobalInvocationID.x) + view.down.y * int(gl_GlobalInvocationID.y)) >> 8) <= 16383 && abs((view.corner.z + view.right.z * int(gl_GlobalInvocationID.x) + view.down.z * int(gl_GlobalInvocationID.y)) >> 8) <= 16383"
+  },
+  {
+   "step": 5,
+   "why": "Sky far from the sun needs no division, and light products keep only the upper half of a multiplication.",
+   "verdict": "kept",
+   "reason": "1.08 times as fast as before; tested on 3 inputs, no proof: it took too long",
+   "processor_ns": 3618654.0,
+   "gpu_ns": 15744.0,
+   "narrow": [],
+   "assume": "abs(view.sun.x) <= 8192 && abs(view.sun.y) <= 8192 && abs(view.sun.z) <= 8192 && view.size > 0 && view.size <= 16384 && abs(view.eye.x) <= 67108864 && abs(view.eye.y) <= 67108864 && view.eye.z >= 0 && view.eye.z <= 262144 && abs((view.corner.x + view.right.x * int(gl_GlobalInvocationID.x) + view.down.x * int(gl_GlobalInvocationID.y)) >> 8) <= 16383 && abs((view.corner.y + view.right.y * int(gl_GlobalInvocationID.x) + view.down.y * int(gl_GlobalInvocationID.y)) >> 8) <= 16383 && abs((view.corner.z + view.right.z * int(gl_GlobalInvocationID.x) + view.down.z * int(gl_GlobalInvocationID.y)) >> 8) <= 16383"
+  },
+  {
+   "step": 6,
+   "why": "A ray that ends before it leaves its cell in x or y needs no division for that axis; wall tops need no sun ray; level rays are exact again.",
+   "verdict": "rejected",
+   "reason": "right answer, but slower: 3.69 ms against 3.62 ms",
+   "processor_ns": 3688819.0,
+   "gpu_ns": null,
+   "narrow": []
+  },
+  {
+   "step": 7,
+   "why": "Reflections are known to start low and rise, and wall tops need no sun ray, so those checks go; level rays are exact again.",
+   "verdict": "kept",
+   "reason": "1.05 times as fast as before; tested on 3 inputs, no proof: it took too long",
+   "processor_ns": 3442527.0,
+   "gpu_ns": 15520.0,
+   "narrow": [],
+   "assume": "abs(view.sun.x) <= 8192 && abs(view.sun.y) <= 8192 && abs(view.sun.z) <= 8192 && abs(view.sun.x) + abs(view.sun.y) + abs(view.sun.z) >= 4000 && view.size > 0 && view.size <= 16384 && abs(view.eye.x) <= 67108864 && abs(view.eye.y) <= 67108864 && view.eye.z >= 0 && view.eye.z <= 262144 && abs((view.corner.x + view.right.x * int(gl_GlobalInvocationID.x) + view.down.x * int(gl_GlobalInvocationID.y)) >> 8) <= 16383 && abs((view.corner.y + view.right.y * int(gl_GlobalInvocationID.x) + view.down.y * int(gl_GlobalInvocationID.y)) >> 8) <= 16383 && abs((view.corner.z + view.right.z * int(gl_GlobalInvocationID.x) + view.down.z * int(gl_GlobalInvocationID.y)) >> 8) <= 16383 && abs((view.corner.x + view.right.x * int(gl_GlobalInvocationID.x) + view.down.x * int(gl_GlobalInvocationID.y)) >> 8) + abs((view.corner.y + view.right.y * int(gl_GlobalInvocationID.x) + view.down.y * int(gl_GlobalInvocationID.y)) >> 8) + abs((view.corner.z + view.right.z * int(gl_GlobalInvocationID.x) + view.down.z * int(gl_GlobalInvocationID.y)) >> 8) >= 4000"
+  },
+  {
+   "step": 8,
+   "why": "Most falling rays do reach the floor, so dividing once up front makes each of their steps a plain comparison.",
+   "verdict": "rejected",
+   "reason": "right answer, but slower: 3.44 ms against 3.44 ms",
+   "processor_ns": 3444144.0,
+   "gpu_ns": null,
+   "narrow": []
+  },
+  {
+   "step": 9,
+   "why": "The camera's step vectors and the sun fit in 16 bits, so their products need fewer partial multiplications.",
+   "verdict": "rejected",
+   "reason": "right answer, but no faster: 3.44 ms against 3.44 ms",
+   "processor_ns": 3442527.0,
+   "gpu_ns": null,
+   "narrow": []
+  },
+  {
+   "step": 10,
+   "why": "A ray outside the maze that moves further out cannot hit a wall, so it skips the divisions and all steps.",
+   "verdict": "kept",
+   "reason": "1.18 times as fast as before; tested on 3 inputs, no proof: it took too long",
+   "processor_ns": 2927503.0,
+   "gpu_ns": 15200.0,
+   "narrow": [],
+   "assume": "abs(view.sun.x) <= 8192 && abs(view.sun.y) <= 8192 && abs(view.sun.z) <= 8192 && abs(view.sun.x) + abs(view.sun.y) + abs(view.sun.z) >= 4000 && view.size > 0 && view.size <= 16384 && abs(view.eye.x) <= 67108864 && abs(view.eye.y) <= 67108864 && view.eye.z >= 0 && view.eye.z <= 262144 && abs((view.corner.x + view.right.x * int(gl_GlobalInvocationID.x) + view.down.x * int(gl_GlobalInvocationID.y)) >> 8) <= 16383 && abs((view.corner.y + view.right.y * int(gl_GlobalInvocationID.x) + view.down.y * int(gl_GlobalInvocationID.y)) >> 8) <= 16383 && abs((view.corner.z + view.right.z * int(gl_GlobalInvocationID.x) + view.down.z * int(gl_GlobalInvocationID.y)) >> 8) <= 16383 && abs((view.corner.x + view.right.x * int(gl_GlobalInvocationID.x) + view.down.x * int(gl_GlobalInvocationID.y)) >> 8) + abs((view.corner.y + view.right.y * int(gl_GlobalInvocationID.x) + view.down.y * int(gl_GlobalInvocationID.y)) >> 8) + abs((view.corner.z + view.right.z * int(gl_GlobalInvocationID.x) + view.down.z * int(gl_GlobalInvocationID.y)) >> 8) >= 4000"
+  },
+  {
+   "step": 11,
+   "why": "Working out the direction one coordinate at a time keeps fewer values alive, and the sky gradient and pixel index need fewer multiplications.",
+   "verdict": "kept",
+   "reason": "1.01 times as fast as before; tested on 3 inputs, no proof: it took too long",
+   "processor_ns": 2903554.0,
+   "gpu_ns": 15392.0,
+   "narrow": [],
+   "assume": "view.width > 0 && view.width <= 65535 && gl_GlobalInvocationID.x <= 65535u && gl_GlobalInvocationID.y <= 65535u && abs(view.sun.x) <= 8192 && abs(view.sun.y) <= 8192 && abs(view.sun.z) <= 8192 && abs(view.sun.x) + abs(view.sun.y) + abs(view.sun.z) >= 4000 && view.size > 0 && view.size <= 16384 && abs(view.eye.x) <= 67108864 && abs(view.eye.y) <= 67108864 && view.eye.z >= 0 && view.eye.z <= 262144 && abs((view.corner.x + view.right.x * int(gl_GlobalInvocationID.x) + view.down.x * int(gl_GlobalInvocationID.y)) >> 8) <= 16383 && abs((view.corner.y + view.right.y * int(gl_GlobalInvocationID.x) + view.down.y * int(gl_GlobalInvocationID.y)) >> 8) <= 16383 && abs((view.corner.z + view.right.z * int(gl_GlobalInvocationID.x) + view.down.z * int(gl_GlobalInvocationID.y)) >> 8) <= 16383 && abs((view.corner.x + view.right.x * int(gl_GlobalInvocationID.x) + view.down.x * int(gl_GlobalInvocationID.y)) >> 8) + abs((view.corner.y + view.right.y * int(gl_GlobalInvocationID.x) + view.down.y * int(gl_GlobalInvocationID.y)) >> 8) + abs((view.corner.z + view.right.z * int(gl_GlobalInvocationID.x) + view.down.z * int(gl_GlobalInvocationID.y)) >> 8) >= 4000"
+  },
+  {
+   "step": 12,
+   "why": "Walls are 0 or 1 and fit in 16 bits; the height left at the floor and the squares for the sky need shorter arithmetic.",
+   "verdict": "kept",
+   "reason": "1.02 times as fast as before; tested on 3 inputs, no proof: it took too long",
+   "processor_ns": 2856595.0,
+   "gpu_ns": 15424.0,
+   "narrow": [
+    0
+   ],
+   "assume": "view.width > 0 && view.width <= 65535 && gl_GlobalInvocationID.x <= 65535u && gl_GlobalInvocationID.y <= 65535u && abs(view.sun.x) <= 8192 && abs(view.sun.y) <= 8192 && abs(view.sun.z) <= 8192 && abs(view.sun.x) + abs(view.sun.y) + abs(view.sun.z) >= 4000 && view.size > 0 && view.size <= 16384 && abs(view.eye.x) <= 67108864 && abs(view.eye.y) <= 67108864 && view.eye.z >= 0 && view.eye.z <= 262144 && abs((view.corner.x + view.right.x * int(gl_GlobalInvocationID.x) + view.down.x * int(gl_GlobalInvocationID.y)) >> 8) <= 16383 && abs((view.corner.y + view.right.y * int(gl_GlobalInvocationID.x) + view.down.y * int(gl_GlobalInvocationID.y)) >> 8) <= 16383 && abs((view.corner.z + view.right.z * int(gl_GlobalInvocationID.x) + view.down.z * int(gl_GlobalInvocationID.y)) >> 8) <= 16383 && abs((view.corner.x + view.right.x * int(gl_GlobalInvocationID.x) + view.down.x * int(gl_GlobalInvocationID.y)) >> 8) + abs((view.corner.y + view.right.y * int(gl_GlobalInvocationID.x) + view.down.y * int(gl_GlobalInvocationID.y)) >> 8) + abs((view.corner.z + view.right.z * int(gl_GlobalInvocationID.x) + view.down.z * int(gl_GlobalInvocationID.y)) >> 8) >= 4000"
+  }
+ ]
+}

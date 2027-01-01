@@ -1,0 +1,110 @@
+#version 450
+#extension GL_EXT_shader_explicit_arithmetic_types_int16 : require
+#extension GL_EXT_shader_16bit_storage : require
+// Is there a way to satisfy every clause? Each invocation number fixes the first few variables, the rest is
+// searched: follow all consequences, guess another variable, go back after a contradiction.
+// Numbers that differ only in their lowest bits share most of that work, so the first of each such group
+// also guesses the variables of these bits, and answers for the whole group.
+layout(local_size_x = 64) in;
+layout(set = 0, binding = 0) readonly buffer Clauses { uint16_t clause[][3]; };   // three literals each, 2 * variable + negated
+layout(set = 0, binding = 1) readonly buffer UseStart { uint16_t use_start[]; };  // per literal, where its list begins in uses[]
+layout(set = 0, binding = 2) readonly buffer Uses { uint16_t uses[]; };           // the clauses that contain each literal
+layout(set = 0, binding = 3) writeonly buffer Answer { uint answer[]; };          // 1 if there is a solution for this number
+layout(push_constant) uniform Size { uint variables; uint fixed_bits; };
+
+const uint MAX_SHARED_BITS = 4u;  // at most 4: found has 16 bits
+
+// Chosen so that the sum over a clause tells its state:
+// 1 = two ways left, 2 = one way left, 3 = contradiction, 4 or more = satisfied.
+const uint16_t UNSET = 0us, NO = 1us, YES = 4us;
+uint16_t value[256];  // per literal
+uint16_t trail[128];  // literals in the order they became true
+uint16_t guess[128];  // where in the trail each guess sits that has not been turned around yet
+uint16_t scan[128];   // the value of next at each of these guesses
+uint16_t head = 0us, tail = 0us;
+uint16_t tight = 0us;  // the last clause seen with two ways left
+
+void assume(uint16_t l) {
+    value[l] = YES;
+    value[l ^ 1us] = NO;
+    trail[tail++] = l;
+}
+
+// Sets every literal that is the last way to satisfy a clause. Returns false on a contradiction.
+bool follow() {
+    while (head < tail) {
+        uint16_t gone = trail[head++] ^ 1us;
+        uint16_t k = use_start[gone], end = use_start[gone + 1us];
+        if (k < end) do {
+            uint16_t c = uses[k];
+            uint16_t l0 = clause[c][0], l1 = clause[c][1], l2 = clause[c][2];
+            uint16_t v0 = value[l0], v1 = value[l1];
+            uint16_t sum = v0 + v1 + value[l2];
+            if (sum < 4us) {  // at least 1, because gone is false
+                if (sum == 1us) tight = c;
+                else if (sum == 2us) assume(v0 == UNSET ? l0 : v1 == UNSET ? l1 : l2);
+                else return false;
+            }
+        } while (++k < end);
+    }
+    return true;
+}
+
+// The number of clauses with the variable of this literal.
+uint16_t occurrences(uint16_t l) {
+    uint16_t positive = l & 0xfffeus;
+    return use_start[positive + 2us] - use_start[positive];
+}
+
+// One bit for each number of the group that has a solution.
+uint16_t search(uint16_t bits, uint16_t count, uint16_t fixed_count, uint16_t shared_count) {
+    for (uint l = 0u; l < 2u * count; l += 8u) {  // may clear a few more than needed, 256 is a multiple of 8
+        value[l] = UNSET; value[l + 1u] = UNSET; value[l + 2u] = UNSET; value[l + 3u] = UNSET;
+        value[l + 4u] = UNSET; value[l + 5u] = UNSET; value[l + 6u] = UNSET; value[l + 7u] = UNSET;
+    }
+    for (uint16_t v = shared_count; v < fixed_count; v++) assume(2us * v + ((bits >> v) & 1us));
+    uint16_t found = 0us, guesses = 0us, next = 0us;  // all variables before next are set
+    while (true) {
+        uint16_t retry = 2us * count;  // only guesses below this literal are worth trying the other way
+        if (follow()) {
+            while (next < count && value[2us * next] != UNSET) next++;
+            if (next < count) {
+                uint16_t l = 2us * next;
+                if (next >= shared_count) {  // the variables of the number come first, then those of tight clauses
+                    uint16_t l0 = clause[tight][0], l1 = clause[tight][1], l2 = clause[tight][2];
+                    uint16_t v0 = value[l0], v1 = value[l1];
+                    if (v0 + v1 + value[l2] == 1us) {
+                        uint16_t a = v0 == UNSET ? l0 : l1, b = v0 + v1 == UNSET ? l1 : l2;  // the two open ones
+                        l = occurrences(a) >= occurrences(b) ? a : b;
+                    }
+                }
+                scan[guesses] = next;
+                guess[guesses++] = tail;
+                assume(l);
+                continue;
+            }
+            uint16_t number = 0us;
+            for (uint16_t v = 0us; v < shared_count; v++) number |= uint16_t(value[2us * v + 1us] == YES ? 1 : 0) << v;
+            found |= 1us << number;
+            retry = 2us * shared_count;  // this number is settled, go on with another one
+        }
+        uint16_t l, keep;
+        do {
+            if (guesses == 0us) return found;
+            keep = guess[--guesses];
+            l = trail[keep];
+        } while (l >= retry);
+        while (tail > keep) { uint16_t u = trail[--tail]; value[u] = UNSET; value[u ^ 1us] = UNSET; }
+        head = tail;
+        next = scan[guesses];
+        assume(l ^ 1us);  // now a consequence of the guesses before it
+    }
+}
+
+void main() {
+    uint me = gl_GlobalInvocationID.x;
+    uint shared_bits = min(MAX_SHARED_BITS, fixed_bits), group = 1u << shared_bits;
+    if ((me & (group - 1u)) != 0u) return;  // the first of the group answers
+    uint16_t found = search(uint16_t(me), uint16_t(variables), uint16_t(fixed_bits), uint16_t(shared_bits));
+    for (uint i = 0u; i < group; i++) answer[me + i] = uint((found >> uint16_t(i)) & 1us);
+}
